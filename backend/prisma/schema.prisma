@@ -1,0 +1,101 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+}
+
+enum TransactionSource {
+  MANUAL
+  SMS
+  AUTO
+}
+
+enum NotificationType {
+  WARNING
+  INFO
+  SUCCESS
+  ALERT
+}
+
+model User {
+  id              String         @id @default(uuid())
+  email           String?        @unique
+  name            String?
+  phone           String?        @unique
+  avatarUrl       String?
+  googleId        String?        @unique
+  isSetupComplete Boolean        @default(false)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  categories      Category[]
+  budgets         Budget[]
+  transactions    Transaction[]
+  notifications   Notification[]
+}
+
+model Category {
+  id           String        @id @default(uuid())
+  name         String
+  icon         String
+  color        String
+  isDefault    Boolean       @default(false)
+  userId       String?
+  user         User?         @relation(fields: [userId], references: [id])
+  budgets      Budget[]
+  transactions Transaction[]
+}
+
+model Budget {
+  id         String   @id @default(uuid())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+  categoryId String?
+  category   Category? @relation(fields: [categoryId], references: [id])
+  amount     Float
+  month      String
+
+  @@unique([userId, categoryId, month])
+}
+
+model Transaction {
+  id         String            @id @default(uuid())
+  userId     String
+  user       User              @relation(fields: [userId], references: [id])
+  categoryId String
+  category   Category          @relation(fields: [categoryId], references: [id])
+  type       TransactionType
+  amount     Float
+  merchant   String
+  note       String?
+  date       DateTime
+  source     TransactionSource @default(MANUAL)
+  createdAt  DateTime          @default(now())
+}
+
+model Notification {
+  id        String           @id @default(uuid())
+  userId    String
+  user      User             @relation(fields: [userId], references: [id])
+  type      NotificationType
+  title     String
+  body      String
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+}
+
+model OtpSession {
+  id        String   @id @default(uuid())
+  phone     String
+  otp       String
+  expiresAt DateTime
+  verified  Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
