@@ -16,4 +16,13 @@ export class UsersService {
       data: dto,
     });
   }
+
+  async deleteAccount(id: string) {
+    await this.prisma.notification.deleteMany({ where: { userId: id } });
+    await this.prisma.transaction.deleteMany({ where: { userId: id } });
+    await this.prisma.budget.deleteMany({ where: { userId: id } });
+    await this.prisma.category.deleteMany({ where: { userId: id } });
+    await this.prisma.user.delete({ where: { id } });
+    return { deleted: true };
+  }
 }

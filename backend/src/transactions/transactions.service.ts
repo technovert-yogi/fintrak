@@ -1,12 +1,17 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 import { CreateTransactionDto } from './dto/create-transaction.dto.js';
+import { UpdateTransactionDto } from './dto/update-transaction.dto.js';
 import { QueryTransactionDto } from './dto/query-transaction.dto.js';
 import { TransactionType } from '../../generated/prisma/client.js';
 
 @Injectable()
 export class TransactionsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private notificationsService: NotificationsService,
+  ) {}
 
   async findAll(userId: string, query: QueryTransactionDto) {
     const page = parseInt(query.page || '1', 10);
@@ -20,6 +25,12 @@ export class TransactionsService {
     }
     if (query.type) {
       where.type = query.type;
+    }
+    if (query.search) {
+      where.OR = [
+        { merchant: { contains: query.search, mode: 'insensitive' } },
+        { note: { contains: query.search, mode: 'insensitive' } },
+      ];
     }
     if (query.startDate || query.endDate) {
       where.date = {};
@@ -41,8 +52,8 @@ export class TransactionsService {
     return { data, total, page, limit };
   }
 
-  create(userId: string, dto: CreateTransactionDto) {
-    return this.prisma.transaction.create({
+  async create(userId: string, dto: CreateTransactionDto) {
+    const transaction = await this.prisma.transaction.create({
       data: {
         userId,
         categoryId: dto.categoryId,
@@ -55,6 +66,45 @@ export class TransactionsService {
       },
       include: { category: true },
     });
+
+    const month = new Date(dto.date).toISOString().slice(0, 7);
+    this.notificationsService.checkBudgetAndNotify(userId, month).catch(() => {});
+
+    return transaction;
+  }
+
+  async update(id: string, userId: string, dto: UpdateTransactionDto) {
+    const existing = await this.prisma.transaction.findFirst({
+      where: { id, userId },
+    });
+    if (!existing) {
+      throw new NotFoundException('Transaction not found');
+    }
+
+    return this.prisma.transaction.update({
+      where: { id },
+      data: {
+        ...(dto.categoryId !== undefined && { categoryId: dto.categoryId }),
+        ...(dto.type !== undefined && { type: dto.type }),
+        ...(dto.amount !== undefined && { amount: dto.amount }),
+        ...(dto.merchant !== undefined && { merchant: dto.merchant }),
+        ...(dto.note !== undefined && { note: dto.note }),
+        ...(dto.date !== undefined && { date: new Date(dto.date) }),
+      },
+      include: { category: true },
+    });
+  }
+
+  async remove(id: string, userId: string) {
+    const existing = await this.prisma.transaction.findFirst({
+      where: { id, userId },
+    });
+    if (!existing) {
+      throw new NotFoundException('Transaction not found');
+    }
+
+    await this.prisma.transaction.delete({ where: { id } });
+    return { deleted: true };
   }
 
   async summary(userId: string, month: string) {

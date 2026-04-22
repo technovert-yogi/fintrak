@@ -1,7 +1,5 @@
-import { Platform, PermissionsAndroid, Alert } from 'react-native';
-import { parseSMS, isTransactionalSMS } from './smsParser';
-import { matchCategory } from './categoryMatcher';
-import { transactionApi, categoryApi } from './api';
+import { Platform, PermissionsAndroid } from 'react-native';
+import { smsApi } from './api';
 
 let isListening = false;
 let pollInterval: ReturnType<typeof setInterval> | null = null;
@@ -27,26 +25,8 @@ async function requestSmsPermission(): Promise<boolean> {
 }
 
 async function processSmsMessage(body: string): Promise<void> {
-  if (!isTransactionalSMS(body)) return;
-
-  const parsed = parseSMS(body);
-  if (!parsed) return;
-
   try {
-    const { data: categories } = await categoryApi.getAll();
-
-    const categoryId = matchCategory(parsed.merchant, categories);
-    if (!categoryId) return;
-
-    await transactionApi.create({
-      type: parsed.type,
-      amount: parsed.amount,
-      categoryId,
-      merchant: parsed.merchant,
-      note: `Auto-tracked from ${parsed.bankName} SMS`,
-      date: parsed.date,
-      source: 'SMS',
-    });
+    await smsApi.parse(body);
   } catch {
     // Silently fail - don't interrupt user experience
   }

@@ -18,6 +18,8 @@ import {
 } from '@expo-google-fonts/dm-sans';
 import { useAuthStore } from '../src/stores/auth';
 import { colors } from '../src/theme';
+import { registerForPushNotifications, scheduleBudgetReminder } from '../src/services/pushNotifications';
+import { startNetworkMonitor, stopNetworkMonitor } from '../src/services/offlineManager';
 
 export default function RootLayout() {
   const [fontsLoaded] = useFonts({
@@ -37,6 +39,17 @@ export default function RootLayout() {
 
   useEffect(() => {
     restoreSession();
+    startNetworkMonitor();
+
+    registerForPushNotifications().then((token) => {
+      if (token) {
+        scheduleBudgetReminder().catch(() => {});
+      }
+    });
+
+    return () => {
+      stopNetworkMonitor();
+    };
   }, []);
 
   if (!fontsLoaded || isLoading) {

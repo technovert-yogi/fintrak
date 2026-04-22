@@ -5,6 +5,7 @@ import { colors, fonts, borderRadius } from '../../src/theme';
 import { Card, Toggle, Button } from '../../src/components';
 import { useAuthStore } from '../../src/stores/auth';
 import { useBudgetsStore } from '../../src/stores/budgets';
+import { useTransactionsStore } from '../../src/stores/transactions';
 
 export default function ProfileScreen() {
   const router = useRouter();
@@ -13,8 +14,11 @@ export default function ProfileScreen() {
   const budgets = useBudgetsStore((s) => s.budgets);
   const fetchBudgets = useBudgetsStore((s) => s.fetchBudgets);
   const upsertBudget = useBudgetsStore((s) => s.upsertBudget);
+  const enableSmsTracking = useTransactionsStore((s) => s.enableSmsTracking);
+  const disableSmsTracking = useTransactionsStore((s) => s.disableSmsTracking);
+  const smsTrackingEnabled = useTransactionsStore((s) => s.smsTrackingEnabled);
   const [notifToggle, setNotifToggle] = useState(true);
-  const [smsToggle, setSmsToggle] = useState(true);
+  const [smsToggle, setSmsToggle] = useState(smsTrackingEnabled);
   const [budget, setBudget] = useState('');
 
   const currentMonth = new Date().toISOString().slice(0, 7);
@@ -64,6 +68,27 @@ export default function ProfileScreen() {
       case 'Share with Friends':
         Share.share({ message: 'Check out Fintrak - your personal finance tracker! Download now.' });
         break;
+      case 'Delete Account':
+        Alert.alert(
+          'Delete Account',
+          'Are you sure? This will permanently delete all your data. This action cannot be undone.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            {
+              text: 'Delete',
+              style: 'destructive',
+              onPress: async () => {
+                try {
+                  await useAuthStore.getState().deleteAccount();
+                  router.replace('/');
+                } catch {
+                  Alert.alert('Error', 'Failed to delete account.');
+                }
+              },
+            },
+          ],
+        );
+        break;
     }
   };
 
@@ -72,6 +97,7 @@ export default function ProfileScreen() {
     { icon: 'ℹ️', label: 'About Fintrak' },
     { icon: '⭐', label: 'Rate the App' },
     { icon: '📤', label: 'Share with Friends' },
+    { icon: '🗑️', label: 'Delete Account' },
   ];
 
   return (
@@ -131,7 +157,15 @@ export default function ProfileScreen() {
               <Text style={styles.prefTitle}>SMS Auto-tracking</Text>
               <Text style={styles.prefSub}>Read bank transaction SMS</Text>
             </View>
-            <Toggle value={smsToggle} onToggle={() => setSmsToggle(!smsToggle)} />
+            <Toggle value={smsToggle} onToggle={() => {
+              if (smsToggle) {
+                disableSmsTracking();
+                setSmsToggle(false);
+              } else {
+                enableSmsTracking();
+                setSmsToggle(true);
+              }
+            }} />
           </View>
         </Card>
 

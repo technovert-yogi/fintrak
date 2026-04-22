@@ -1,8 +1,13 @@
-export interface ParsedSMS {
+/**
+ * Regex-based SMS parser and category matcher.
+ * Ported from mobile/src/services/smsParser.ts + categoryMatcher.ts
+ * as a fallback when Ollama is unreachable.
+ */
+
+export interface RegexParsedSMS {
   amount: number;
   merchant: string;
   type: 'INCOME' | 'EXPENSE';
-  date: string;
   bankName: string;
   accountLast4?: string;
   referenceId?: string;
@@ -50,6 +55,51 @@ const MERCHANT_PATTERNS = [
 
 const ACCOUNT_PATTERN = /(?:a\/c|acct?|account|card)\s*(?:no\.?\s*)?(?:xx|[*x]+)?\s*(\d{4})/i;
 const REF_PATTERN = /(?:ref|txn|utr)\s*(?:no\.?\s*)?[:\-]?\s*([A-Za-z0-9]+)/i;
+
+const CATEGORY_KEYWORDS: Record<string, string[]> = {
+  'Food & Dining': [
+    'swiggy', 'zomato', 'restaurant', 'cafe', 'pizza', 'burger',
+    'dominos', 'mcdonald', 'kfc', 'starbucks', 'dunkin', 'subway',
+    'food', 'dining', 'eat', 'biryani', 'chai', 'bakery', 'barbeque',
+    'dine', 'kitchen', 'dhaba', 'meal', 'lunch', 'dinner', 'breakfast',
+    'ubereats', 'eatfit', 'faasos', 'behrouz', 'box8', 'freshmen',
+  ],
+  'Transport': [
+    'uber', 'ola', 'rapido', 'metro', 'irctc', 'railway', 'train',
+    'flight', 'airline', 'indigo', 'spicejet', 'vistara', 'makemytrip',
+    'goibibo', 'redbus', 'bus', 'cab', 'taxi', 'petrol', 'diesel',
+    'fuel', 'parking', 'toll', 'fastag', 'cleartrip', 'yatra',
+    'namma', 'auto', 'rickshaw', 'bpcl', 'hpcl', 'iocl',
+  ],
+  'Shopping': [
+    'amazon', 'flipkart', 'myntra', 'ajio', 'nykaa', 'meesho',
+    'snapdeal', 'shopclues', 'tatacliq', 'reliance', 'dmart',
+    'big bazaar', 'croma', 'vijay sales', 'decathlon', 'ikea',
+    'h&m', 'zara', 'lifestyle', 'pantaloons', 'westside', 'mall',
+    'store', 'mart', 'shop', 'retail', 'purchase', 'market',
+  ],
+  'Entertainment': [
+    'netflix', 'prime video', 'hotstar', 'disney', 'spotify',
+    'youtube', 'jiocinema', 'zee5', 'sonyliv', 'bookmyshow',
+    'pvr', 'inox', 'cinema', 'movie', 'theater', 'theatre',
+    'game', 'gaming', 'steam', 'playstation', 'xbox', 'concert',
+    'event', 'ticket', 'amusement', 'park', 'multiplex',
+  ],
+  'Utilities': [
+    'electricity', 'electric', 'power', 'water', 'gas', 'internet',
+    'wifi', 'broadband', 'airtel', 'jio', 'vodafone', 'vi', 'bsnl',
+    'recharge', 'postpaid', 'prepaid', 'bill', 'tata power',
+    'adani', 'mahanagar', 'bescom', 'mseb', 'phone bill',
+    'mobile recharge', 'dth', 'tatasky', 'd2h',
+  ],
+  'Health': [
+    'pharmacy', 'hospital', 'clinic', 'doctor', 'medical',
+    'medicine', 'apollo', 'pharmeasy', 'netmeds', '1mg', 'medplus',
+    'healthkart', 'gym', 'fitness', 'yoga', 'lab', 'diagnostic',
+    'test', 'dental', 'eye', 'therapy', 'wellness', 'cure',
+    'cult', 'cultfit', 'practo', 'health', 'lenskart',
+  ],
+};
 
 function extractAmount(text: string): number | null {
   for (const pattern of AMOUNT_PATTERNS) {
@@ -106,8 +156,8 @@ function extractReferenceId(text: string): string | undefined {
 export function isTransactionalSMS(text: string): boolean {
   if (!text || text.length < 20) return false;
 
-  const lower = text.toLowerCase();
   const hasAmount = AMOUNT_PATTERNS.some((p) => p.test(text));
+  const lower = text.toLowerCase();
   const hasTransactionKeyword = [...DEBIT_KEYWORDS, ...CREDIT_KEYWORDS].some((kw) =>
     lower.includes(kw),
   );
@@ -115,7 +165,7 @@ export function isTransactionalSMS(text: string): boolean {
   return hasAmount && hasTransactionKeyword;
 }
 
-export function parseSMS(text: string): ParsedSMS | null {
+export function regexParseSMS(text: string): RegexParsedSMS | null {
   if (!isTransactionalSMS(text)) return null;
 
   const amount = extractAmount(text);
@@ -128,9 +178,28 @@ export function parseSMS(text: string): ParsedSMS | null {
     amount,
     merchant: extractMerchant(text),
     type,
-    date: new Date().toISOString(),
     bankName: extractBank(text),
     accountLast4: extractAccountLast4(text),
     referenceId: extractReferenceId(text),
   };
+}
+
+export function matchCategory(
+  merchant: string,
+  categories: { id: string; name: string }[],
+): string | null {
+  const lower = merchant.toLowerCase();
+
+  for (const [categoryName, keywords] of Object.entries(CATEGORY_KEYWORDS)) {
+    for (const keyword of keywords) {
+      if (lower.includes(keyword)) {
+        const match = categories.find((c) =>
+          c.name.toLowerCase().includes(categoryName.toLowerCase().split(' ')[0]),
+        );
+        if (match) return match.id;
+      }
+    }
+  }
+
+  return null;
 }

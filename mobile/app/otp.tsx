@@ -71,7 +71,14 @@ export default function OTPScreen() {
           <Text style={styles.resendText}>Didn't receive? </Text>
           <TouchableOpacity
             disabled={countdown > 0}
-            onPress={() => setCountdown(30)}
+            onPress={async () => {
+              setCountdown(30);
+              try {
+                await useAuthStore.getState().sendOtp(phone || '');
+              } catch {
+                Alert.alert('Error', 'Failed to resend OTP.');
+              }
+            }}
           >
             <Text
               style={[

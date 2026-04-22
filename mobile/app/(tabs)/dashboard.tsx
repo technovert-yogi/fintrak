@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl } from 'react-native';
 import { useRouter } from 'expo-router';
 import { colors, fonts, borderRadius } from '../../src/theme';
@@ -7,6 +7,32 @@ import { useAuthStore } from '../../src/stores/auth';
 import { useTransactionsStore } from '../../src/stores/transactions';
 import { useBudgetsStore } from '../../src/stores/budgets';
 import { useNotificationsStore } from '../../src/stores/notifications';
+
+function getDateRange(filter: string) {
+  const now = new Date();
+  let startDate: Date;
+  let endDate = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+
+  switch (filter) {
+    case 'Last Month': {
+      startDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      endDate = new Date(now.getFullYear(), now.getMonth(), 0);
+      break;
+    }
+    case '3 Months': {
+      startDate = new Date(now.getFullYear(), now.getMonth() - 2, 1);
+      break;
+    }
+    default:
+      startDate = new Date(now.getFullYear(), now.getMonth(), 1);
+  }
+
+  return {
+    month: `${startDate.getFullYear()}-${String(startDate.getMonth() + 1).padStart(2, '0')}`,
+    startDate: startDate.toISOString().split('T')[0],
+    endDate: endDate.toISOString().split('T')[0],
+  };
+}
 
 export default function DashboardScreen() {
   const router = useRouter();
@@ -22,7 +48,7 @@ export default function DashboardScreen() {
   const [filter, setFilter] = useState('This Month');
   const [refreshing, setRefreshing] = useState(false);
 
-  const currentMonth = new Date().toISOString().slice(0, 7);
+  const dateRange = useMemo(() => getDateRange(filter), [filter]);
 
   const spent = summary?.totalExpenses ?? 0;
   const income = summary?.totalIncome ?? 0;
@@ -51,31 +77,34 @@ export default function DashboardScreen() {
     color: tx.category?.color || '#8A9BB5',
   }));
 
+  const loadData = useCallback(async () => {
+    await Promise.all([
+      fetchSummary(dateRange.month),
+      fetchTransactions({ limit: 5, startDate: dateRange.startDate, endDate: dateRange.endDate }),
+      fetchNotifications(),
+      fetchBudgets(dateRange.month),
+    ]);
+  }, [dateRange]);
+
   useEffect(() => {
-    fetchSummary(currentMonth);
-    fetchTransactions({ limit: 5 });
-    fetchNotifications();
-    fetchBudgets(currentMonth);
-  }, []);
+    loadData();
+  }, [loadData]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await Promise.all([
-      fetchSummary(currentMonth),
-      fetchTransactions({ limit: 5 }),
-      fetchNotifications(),
-      fetchBudgets(currentMonth),
-    ]);
+    await loadData();
     setRefreshing(false);
-  }, [currentMonth]);
+  }, [loadData]);
 
   const displayName = user?.name?.split(' ')[0] || 'there';
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? 'Good morning,' : hour < 17 ? 'Good afternoon,' : 'Good evening,';
 
   return (
     <View style={styles.container}>
       <View style={styles.header}>
         <View>
-          <Text style={styles.greeting}>Good morning,</Text>
+          <Text style={styles.greeting}>{greeting}</Text>
           <Text style={styles.name}>{displayName} 👋</Text>
         </View>
         <TouchableOpacity onPress={() => router.push('/(tabs)/notifications')} style={styles.bellContainer}>
@@ -92,7 +121,6 @@ export default function DashboardScreen() {
         showsVerticalScrollIndicator={false}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.teal} />}
       >
-        {/* Budget Card */}
         <View style={styles.budgetCard}>
           <View style={styles.budgetRow}>
             <View>
@@ -121,14 +149,12 @@ export default function DashboardScreen() {
           </View>
         </View>
 
-        {/* Filter Chips */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipScroll} contentContainerStyle={{ gap: 8 }}>
           {['This Month', 'Last Month', '3 Months'].map((f) => (
             <ChipFilter key={f} label={f} active={filter === f} onPress={() => setFilter(f)} />
           ))}
         </ScrollView>
 
-        {/* Quick Stats */}
         <View style={styles.statsRow}>
           <Card style={styles.statCard}>
             <Text style={{ fontSize: 20, marginBottom: 8 }}>⬆️</Text>
@@ -142,7 +168,6 @@ export default function DashboardScreen() {
           </Card>
         </View>
 
-        {/* Categories */}
         {categories.length > 0 && (
           <>
             <View style={styles.sectionHeader}>
@@ -185,7 +210,6 @@ export default function DashboardScreen() {
           </>
         )}
 
-        {/* Empty state for no spending data */}
         {categories.length === 0 && spent === 0 && income === 0 && (
           <Card style={{ alignItems: 'center', paddingVertical: 32 }}>
             <Text style={{ fontSize: 40, marginBottom: 12 }}>📊</Text>
@@ -198,7 +222,6 @@ export default function DashboardScreen() {
           </Card>
         )}
 
-        {/* Recent Transactions */}
         <View style={[styles.sectionHeader, { marginTop: 20 }]}>
           <Text style={styles.sectionTitle}>Recent</Text>
           <TouchableOpacity onPress={() => router.push('/(tabs)/transactions')}>
@@ -234,200 +257,41 @@ export default function DashboardScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.bg,
-    paddingTop: 50,
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 24,
-    paddingBottom: 16,
-  },
-  greeting: {
-    color: colors.textSecondary,
-    fontSize: 13,
-    fontFamily: fonts.body,
-  },
-  name: {
-    fontFamily: fonts.headingExtra,
-    fontSize: 22,
-    color: colors.textPrimary,
-  },
-  bellContainer: {
-    position: 'relative',
-  },
-  bell: {
-    width: 42,
-    height: 42,
-    borderRadius: 14,
-    backgroundColor: colors.card,
-    borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  notifDot: {
-    position: 'absolute',
-    top: -2,
-    right: -2,
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.red,
-  },
-  scroll: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingHorizontal: 24,
-    paddingBottom: 24,
-  },
-  budgetCard: {
-    backgroundColor: '#0D2137',
-    borderWidth: 1,
-    borderColor: '#1E3A5F',
-    borderRadius: borderRadius.xxl,
-    padding: 24,
-    marginBottom: 20,
-  },
-  budgetRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 20,
-  },
-  budgetLabel: {
-    color: colors.textSecondary,
-    fontSize: 12,
-    fontFamily: fonts.body,
-    marginBottom: 4,
-  },
-  budgetAmount: {
-    fontFamily: fonts.headingExtra,
-    fontSize: 36,
-    color: colors.textPrimary,
-    letterSpacing: -1,
-  },
-  budgetSub: {
-    color: colors.textSecondary,
-    fontSize: 13,
-    fontFamily: fonts.body,
-    marginTop: 2,
-  },
-  budgetLeft: {
-    fontFamily: fonts.heading,
-    fontSize: 22,
-    color: colors.teal,
-  },
-  budgetFooter: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 8,
-  },
-  budgetPct: {
-    color: colors.textMuted,
-    fontSize: 12,
-    fontFamily: fonts.body,
-  },
-  liveIndicator: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  glowDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.teal,
-  },
-  liveText: {
-    color: colors.teal,
-    fontSize: 12,
-    fontFamily: fonts.body,
-  },
-  chipScroll: {
-    marginBottom: 20,
-  },
-  statsRow: {
-    flexDirection: 'row',
-    gap: 12,
-    marginBottom: 20,
-  },
-  statCard: {
-    flex: 1,
-  },
-  statLabel: {
-    color: colors.textSecondary,
-    fontSize: 12,
-    fontFamily: fonts.body,
-    marginBottom: 4,
-  },
-  statValue: {
-    fontFamily: fonts.heading,
-    fontSize: 18,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  sectionTitle: {
-    fontFamily: fonts.heading,
-    fontSize: 17,
-    color: colors.textPrimary,
-  },
-  seeAll: {
-    color: colors.teal,
-    fontSize: 13,
-    fontFamily: fonts.body,
-  },
-  catCard: {
-    marginBottom: 10,
-    padding: 14,
-  },
-  catRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  catIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: borderRadius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  catNameRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 6,
-  },
-  catName: {
-    color: colors.textPrimary,
-    fontSize: 14,
-    fontFamily: fonts.bodyMedium,
-  },
-  catSpend: {
-    color: colors.textPrimary,
-    fontSize: 14,
-    fontFamily: fonts.bodySemiBold,
-  },
-  catFooter: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 4,
-  },
-  catPct: {
-    color: colors.textMuted,
-    fontSize: 11,
-    fontFamily: fonts.body,
-  },
-  overBudget: {
-    color: colors.red,
-    fontSize: 11,
-    fontFamily: fonts.body,
-  },
+  container: { flex: 1, backgroundColor: colors.bg, paddingTop: 50 },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 24, paddingBottom: 16 },
+  greeting: { color: colors.textSecondary, fontSize: 13, fontFamily: fonts.body },
+  name: { fontFamily: fonts.headingExtra, fontSize: 22, color: colors.textPrimary },
+  bellContainer: { position: 'relative' },
+  bell: { width: 42, height: 42, borderRadius: 14, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  notifDot: { position: 'absolute', top: -2, right: -2, width: 8, height: 8, borderRadius: 4, backgroundColor: colors.red },
+  scroll: { flex: 1 },
+  scrollContent: { paddingHorizontal: 24, paddingBottom: 24 },
+  budgetCard: { backgroundColor: '#0D2137', borderWidth: 1, borderColor: '#1E3A5F', borderRadius: borderRadius.xxl, padding: 24, marginBottom: 20 },
+  budgetRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 20 },
+  budgetLabel: { color: colors.textSecondary, fontSize: 12, fontFamily: fonts.body, marginBottom: 4 },
+  budgetAmount: { fontFamily: fonts.headingExtra, fontSize: 36, color: colors.textPrimary, letterSpacing: -1 },
+  budgetSub: { color: colors.textSecondary, fontSize: 13, fontFamily: fonts.body, marginTop: 2 },
+  budgetLeft: { fontFamily: fonts.heading, fontSize: 22, color: colors.teal },
+  budgetFooter: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 },
+  budgetPct: { color: colors.textMuted, fontSize: 12, fontFamily: fonts.body },
+  liveIndicator: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  glowDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.teal },
+  liveText: { color: colors.teal, fontSize: 12, fontFamily: fonts.body },
+  chipScroll: { marginBottom: 20 },
+  statsRow: { flexDirection: 'row', gap: 12, marginBottom: 20 },
+  statCard: { flex: 1 },
+  statLabel: { color: colors.textSecondary, fontSize: 12, fontFamily: fonts.body, marginBottom: 4 },
+  statValue: { fontFamily: fonts.heading, fontSize: 18 },
+  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 },
+  sectionTitle: { fontFamily: fonts.heading, fontSize: 17, color: colors.textPrimary },
+  seeAll: { color: colors.teal, fontSize: 13, fontFamily: fonts.body },
+  catCard: { marginBottom: 10, padding: 14 },
+  catRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  catIcon: { width: 40, height: 40, borderRadius: borderRadius.md, alignItems: 'center', justifyContent: 'center' },
+  catNameRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 },
+  catName: { color: colors.textPrimary, fontSize: 14, fontFamily: fonts.bodyMedium },
+  catSpend: { color: colors.textPrimary, fontSize: 14, fontFamily: fonts.bodySemiBold },
+  catFooter: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 },
+  catPct: { color: colors.textMuted, fontSize: 11, fontFamily: fonts.body },
+  overBudget: { color: colors.red, fontSize: 11, fontFamily: fonts.body },
 });

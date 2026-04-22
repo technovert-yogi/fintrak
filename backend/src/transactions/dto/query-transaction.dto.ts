@@ -25,4 +25,8 @@ export class QueryTransactionDto {
   @IsOptional()
   @IsString()
   endDate?: string;
+
+  @IsOptional()
+  @IsString()
+  search?: string;
 }

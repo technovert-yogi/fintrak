@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import {
   View,
   Text,
@@ -6,16 +6,56 @@ import {
   StyleSheet,
   TouchableOpacity,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
+import * as Google from 'expo-auth-session/providers/google';
 import { colors, fonts, borderRadius } from '../src/theme';
 import { Button } from '../src/components';
 import { useAuthStore } from '../src/stores/auth';
 
+WebBrowser.maybeCompleteAuthSession();
+
+const GOOGLE_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID || '';
+
 export default function LoginScreen() {
   const router = useRouter();
   const [phone, setPhone] = useState('');
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const sendOtp = useAuthStore((s) => s.sendOtp);
+  const googleLogin = useAuthStore((s) => s.googleLogin);
+
+  const [request, response, promptAsync] = Google.useAuthRequest({
+    webClientId: GOOGLE_CLIENT_ID,
+    iosClientId: GOOGLE_CLIENT_ID,
+  });
+
+  useEffect(() => {
+    if (response?.type === 'success') {
+      const { id_token } = response.params;
+      if (id_token) {
+        handleGoogleToken(id_token);
+      }
+    }
+  }, [response]);
+
+  const handleGoogleToken = async (idToken: string) => {
+    setIsGoogleLoading(true);
+    try {
+      await googleLogin(idToken);
+      const currentUser = useAuthStore.getState().user;
+      if (currentUser?.isSetupComplete) {
+        router.replace('/(tabs)/dashboard');
+      } else {
+        router.replace('/setup');
+      }
+    } catch {
+      Alert.alert('Error', 'Google sign-in failed. Please try again.');
+    } finally {
+      setIsGoogleLoading(false);
+    }
+  };
 
   const handleSendOtp = async () => {
     if (phone.length < 10) {
@@ -31,10 +71,18 @@ export default function LoginScreen() {
   };
 
   const handleGoogleLogin = async () => {
-    Alert.alert(
-      'Google Login',
-      'Google OAuth will be configured with a real client ID in production.',
-    );
+    if (!GOOGLE_CLIENT_ID || GOOGLE_CLIENT_ID === 'placeholder-google-client-id') {
+      Alert.alert('Setup Required', 'Google Client ID is not configured.');
+      return;
+    }
+
+    setIsGoogleLoading(true);
+    try {
+      await promptAsync();
+    } catch {
+      Alert.alert('Error', 'Google sign-in failed. Please try again.');
+      setIsGoogleLoading(false);
+    }
   };
 
   return (
@@ -48,9 +96,10 @@ export default function LoginScreen() {
         </View>
 
         <Button
-          title="🔵  Continue with Google"
+          title={isGoogleLoading ? 'Signing in...' : '🔵  Continue with Google'}
           variant="secondary"
           onPress={handleGoogleLogin}
+          disabled={!request || isGoogleLoading}
         />
 
         <View style={styles.divider}>

@@ -1,0 +1,39 @@
+{
+  "cli": {
+    "version": ">= 15.0.0"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "env": {
+        "EXPO_PUBLIC_API_URL": "http://localhost:3000/api"
+      }
+    },
+    "preview": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://api.fintrak.app/api",
+        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "159979423049-k5ut4fe3tahr7pkkr6tdkasepc2sgcij.apps.googleusercontent.com"
+      }
+    },
+    "production": {
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://api.fintrak.app/api",
+        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "159979423049-k5ut4fe3tahr7pkkr6tdkasepc2sgcij.apps.googleusercontent.com"
+      }
+    }
+  },
+  "submit": {
+    "production": {
+      "android": {
+        "serviceAccountKeyPath": "./google-services.json",
+        "track": "internal"
+      }
+    }
+  }
+}

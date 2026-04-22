@@ -13,6 +13,7 @@ interface AuthState {
   googleLogin: (idToken: string) => Promise<void>;
   fetchUser: () => Promise<void>;
   updateUser: (data: Partial<User>) => Promise<void>;
+  deleteAccount: () => Promise<void>;
   logout: () => Promise<void>;
   restoreSession: () => Promise<void>;
 }
@@ -30,6 +31,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   verifyOtp: async (phone: string, otp: string) => {
     const { data } = await authApi.verifyOtp(phone, otp);
     await SecureStore.setItemAsync('auth_token', data.token);
+    await SecureStore.setItemAsync('refresh_token', data.refreshToken);
     set({ token: data.token, isAuthenticated: true });
     await get().fetchUser();
   },
@@ -37,6 +39,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   googleLogin: async (idToken: string) => {
     const { data } = await authApi.googleLogin(idToken);
     await SecureStore.setItemAsync('auth_token', data.token);
+    await SecureStore.setItemAsync('refresh_token', data.refreshToken);
     set({ token: data.token, isAuthenticated: true });
     await get().fetchUser();
   },
@@ -55,8 +58,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ user: data });
   },
 
+  deleteAccount: async () => {
+    await userApi.deleteAccount();
+    await SecureStore.deleteItemAsync('auth_token');
+    await SecureStore.deleteItemAsync('refresh_token');
+    set({ user: null, token: null, isAuthenticated: false });
+  },
+
   logout: async () => {
     await SecureStore.deleteItemAsync('auth_token');
+    await SecureStore.deleteItemAsync('refresh_token');
     set({ user: null, token: null, isAuthenticated: false });
   },
 

@@ -1,13 +1,15 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, UnauthorizedException, Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import { OAuth2Client } from 'google-auth-library';
+import bcrypt from 'bcrypt';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { User } from '../../generated/prisma/client.js';
 
 @Injectable()
 export class AuthService {
   private googleClient: OAuth2Client;
+  private readonly logger = new Logger(AuthService.name);
 
   constructor(
     private prisma: PrismaService,
@@ -20,17 +22,50 @@ export class AuthService {
   }
 
   async sendOtp(phone: string) {
+    const nodeEnv = this.configService.get<string>('NODE_ENV');
     const masterOtp = this.configService.get<string>('MASTER_OTP');
     const otp =
-      masterOtp || String(Math.floor(100000 + Math.random() * 900000));
+      masterOtp && nodeEnv !== 'production'
+        ? masterOtp
+        : String(Math.floor(100000 + Math.random() * 900000));
 
+    const hashedOtp = await bcrypt.hash(otp, 10);
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
 
     await this.prisma.otpSession.create({
-      data: { phone, otp, expiresAt },
+      data: { phone, otp: hashedOtp, expiresAt },
     });
 
+    if (!masterOtp || nodeEnv === 'production') {
+      await this.sendSmsVia2Factor(phone, otp);
+    }
+
     return { message: 'OTP sent' };
+  }
+
+  private async sendSmsVia2Factor(phone: string, otp: string) {
+    const apiKey = this.configService.get<string>('TWOFACTOR_API_KEY');
+    if (!apiKey) {
+      this.logger.warn('TWOFACTOR_API_KEY not configured, skipping SMS delivery');
+      return;
+    }
+
+    const number = phone.replace(/^\+91/, '');
+
+    try {
+      const url = `https://2factor.in/API/V1/${apiKey}/SMS/+91${number}/${otp}/OTP1`;
+      this.logger.log(`2Factor request: GET ${url.replace(apiKey, '***')}`);
+
+      const response = await fetch(url);
+      const data = await response.json() as { Status: string; Details: string };
+      this.logger.log(`2Factor response: ${JSON.stringify(data)}`);
+
+      if (data.Status !== 'Success') {
+        this.logger.error(`2Factor error: ${JSON.stringify(data)}`);
+      }
+    } catch (err) {
+      this.logger.error('Failed to send SMS via 2Factor', err);
+    }
   }
 
   async verifyOtp(phone: string, otp: string) {
@@ -47,7 +82,8 @@ export class AuthService {
       throw new UnauthorizedException('OTP expired');
     }
 
-    if (session.otp !== otp) {
+    const isValid = await bcrypt.compare(otp, session.otp);
+    if (!isValid) {
       throw new UnauthorizedException('Invalid OTP');
     }
 
@@ -62,7 +98,7 @@ export class AuthService {
       create: { phone },
     });
 
-    return { token: this.generateToken(user) };
+    return this.generateTokenPair(user);
   }
 
   async googleLogin(idToken: string) {
@@ -84,10 +120,39 @@ export class AuthService {
       create: { googleId: sub, email, name, avatarUrl: picture },
     });
 
-    return { token: this.generateToken(user) };
+    return this.generateTokenPair(user);
   }
 
-  private generateToken(user: User): string {
-    return this.jwtService.sign({ sub: user.id, email: user.email });
+  async refreshToken(refreshToken: string) {
+    try {
+      const payload = this.jwtService.verify(refreshToken);
+      if (payload.type !== 'refresh') {
+        throw new UnauthorizedException('Invalid refresh token');
+      }
+
+      const user = await this.prisma.user.findUnique({
+        where: { id: payload.sub },
+      });
+
+      if (!user) {
+        throw new UnauthorizedException('User not found');
+      }
+
+      return this.generateTokenPair(user);
+    } catch {
+      throw new UnauthorizedException('Invalid or expired refresh token');
+    }
+  }
+
+  private generateTokenPair(user: User) {
+    const accessToken = this.jwtService.sign(
+      { sub: user.id, email: user.email, type: 'access' },
+      { expiresIn: '15m' },
+    );
+    const refreshToken = this.jwtService.sign(
+      { sub: user.id, type: 'refresh' },
+      { expiresIn: '30d' },
+    );
+    return { token: accessToken, refreshToken };
   }
 }

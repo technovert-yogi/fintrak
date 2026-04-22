@@ -74,7 +74,7 @@ export default function NotificationsScreen() {
                 <View style={[styles.notifIcon, { backgroundColor: color + '22' }]}>
                   <Text style={{ fontSize: 20 }}>{n.icon}</Text>
                 </View>
-                <Card style={[styles.notifCard, !n.isRead && { borderColor: color + '44' }, n.isRead && { opacity: 0.7 }]}>
+                <Card style={{...styles.notifCard, ...(!n.isRead ? { borderColor: color + '44' } : {}), ...(n.isRead ? { opacity: 0.7 } : {})}}>
                   <View style={styles.notifHeader}>
                     <Text style={[styles.notifTitle, { flex: 1 }]}>{n.title}</Text>
                     {!n.isRead && <View style={[styles.unreadDot, { backgroundColor: color }]} />}

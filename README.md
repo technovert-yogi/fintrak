@@ -7,153 +7,225 @@ A full-stack finance tracking app for India with automatic transaction detection
 | Layer | Technology |
 |-------|-----------|
 | Mobile | React Native (Expo SDK 54), Expo Router, Zustand, Axios |
-| Backend | NestJS, Prisma ORM, PostgreSQL |
-| Auth | Google OAuth + Phone OTP (JWT) |
+| Backend | NestJS 11, Prisma 7, PostgreSQL |
+| AI/LLM | Ollama + Llama 3.2 3B (local, open source) |
+| Auth | Google OAuth + Phone OTP via Fast2SMS (JWT + Refresh Tokens) |
+| Push Notifications | Expo Notifications |
 | Fonts | Syne (headings) + DM Sans (body) |
 
 ## Project Structure
 
 ```
 fintrak/
-├── mobile/           React Native Expo app
-│   ├── app/          Expo Router screens
+├── mobile/                React Native Expo app
+│   ├── app/               Expo Router screens
+│   │   ├── (tabs)/        Tab screens (dashboard, transactions, add, notifications, profile)
+│   │   ├── login.tsx      Phone OTP + Google OAuth
+│   │   ├── otp.tsx        OTP verification
+│   │   ├── setup.tsx      Budget + permissions setup
+│   │   ├── privacy.tsx    Privacy policy
+│   │   └── terms.tsx      Terms of service
 │   ├── src/
-│   │   ├── components/   Reusable UI components
-│   │   ├── services/     API client (Axios)
-│   │   ├── stores/       Zustand state stores
-│   │   ├── theme/        Design tokens
-│   │   └── types/        TypeScript interfaces
+│   │   ├── components/    Reusable UI components
+│   │   ├── services/      API client, SMS listener, push notifications, offline manager
+│   │   ├── stores/        Zustand state stores
+│   │   ├── theme/         Design tokens
+│   │   └── types/         TypeScript interfaces
+│   ├── eas.json           EAS Build configuration
 │   └── .env
-├── backend/          NestJS API server
+├── backend/               NestJS API server
 │   ├── src/
-│   │   ├── auth/         Google OAuth + Phone OTP
-│   │   ├── users/        User profile CRUD
-│   │   ├── categories/   Category management
-│   │   ├── transactions/ Transaction CRUD + summary
-│   │   ├── budgets/      Budget CRUD
-│   │   ├── notifications/ Notification management
-│   │   └── prisma/       Database service
-│   ├── prisma/       Schema + migrations + seed
+│   │   ├── auth/          Google OAuth + Phone OTP + Refresh tokens
+│   │   ├── users/         User profile CRUD + account deletion
+│   │   ├── categories/    Category management
+│   │   ├── transactions/  Transaction CRUD + summary + search
+│   │   ├── budgets/       Budget CRUD
+│   │   ├── notifications/ Notification management + budget alerts
+│   │   ├── sms/           LLM-powered SMS parsing (Ollama)
+│   │   ├── prisma/        Database service
+│   │   └── common/        Exception filters
+│   ├── prisma/            Schema + migrations + seed
+│   ├── test/              E2E + unit tests
+│   ├── Dockerfile         Production Docker image
 │   └── .env
-└── finance-tracker-app.jsx   Original prototype (reference)
+├── docker-compose.yml     Full stack orchestration
+└── .github/workflows/     CI/CD pipeline
 ```
 
-## Screens
+## Quick Start (Development)
 
-1. **Splash** - Auto-transitions after 2s, routes based on auth state
-2. **Onboarding** - 3-slide carousel with skip
-3. **Login** - Google OAuth button + phone number entry
-4. **OTP** - 6-digit input with countdown timer
-5. **Setup** - Budget slider + SMS/notification permission toggles
-6. **Dashboard** - Live budget card, category progress bars, recent transactions
-7. **Transactions** - Grouped by date, filter chips, pull-to-refresh
-8. **Add Transaction** - Expense/income toggle, category grid, amount input
-9. **Notifications** - Smart alerts with warning/info/success/alert states
-10. **Profile** - Toggles, budget edit, menu items, logout
-
-## Backend Setup
-
-### Prerequisites
-
-- Node.js 18+
-- PostgreSQL running locally
-
-### Steps
+### Backend
 
 ```bash
-cd fintrak/backend
-
-# Install dependencies
+cd backend
 npm install
-
-# Configure environment
-# Edit .env if needed (defaults work with local PostgreSQL)
-cat .env
-# DATABASE_URL=postgresql://postgres:postgres@localhost:5432/fintrak
-# JWT_SECRET=fintrak-jwt-secret-change-me
-# MASTER_OTP=9999
-# GOOGLE_CLIENT_ID=placeholder-google-client-id
-# PORT=3000
-
-# Create the database
+cp .env.example .env    # Edit with your credentials
 createdb fintrak
-
-# Generate Prisma client + run migrations
 npx prisma generate
 npx prisma migrate dev --name init
-
-# Seed default categories
 npx prisma db seed
-
-# Start the server
-npm run start:dev
+npm run start:dev       # http://localhost:3000/api
 ```
 
-The API runs at `http://localhost:3000/api`.
+### Mobile
 
-### API Endpoints
+```bash
+cd mobile
+npm install
+cp .env.example .env    # Edit API URL
+npx expo start          # Press i/a for simulators, scan QR for Expo Go
+```
+
+For physical device testing, set `EXPO_PUBLIC_API_URL` to your machine's LAN IP:
+```
+EXPO_PUBLIC_API_URL=http://192.168.x.x:3000/api
+```
+
+## Environment Variables
+
+### Backend (`.env`)
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `DATABASE_URL` | Yes | PostgreSQL connection string |
+| `JWT_SECRET` | Yes | Strong secret for JWT signing (use a random 64-char string in production) |
+| `TWOFACTOR_API_KEY` | Yes | 2Factor.in API key for OTP delivery |
+| `GOOGLE_CLIENT_ID` | Yes | Google OAuth2 client ID |
+| `GOOGLE_CLIENT_SECRET` | Yes | Google OAuth2 client secret |
+| `PORT` | No | Server port (default: 3000) |
+| `NODE_ENV` | No | `development` / `production` / `test` |
+| `CORS_ORIGINS` | No | Comma-separated allowed origins (default: `*`) |
+| `MASTER_OTP` | No | Fixed OTP for dev only (disabled when `NODE_ENV=production`) |
+| `OLLAMA_BASE_URL` | No | Ollama API URL (default: `http://localhost:11434`) |
+| `OLLAMA_MODEL` | No | Ollama model name (default: `llama3.2:3b`) |
+
+### Mobile (`.env`)
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `EXPO_PUBLIC_API_URL` | Yes | Backend API base URL |
+| `EXPO_PUBLIC_GOOGLE_CLIENT_ID` | Yes | Google OAuth2 client ID (web) |
+
+## API Endpoints
 
 | Method | Endpoint | Auth | Description |
 |--------|----------|------|-------------|
-| POST | /api/auth/send-otp | No | Send OTP to phone |
-| POST | /api/auth/verify-otp | No | Verify OTP, get JWT |
+| POST | /api/auth/send-otp | No | Send OTP via Fast2SMS |
+| POST | /api/auth/verify-otp | No | Verify OTP, get JWT + refresh token |
 | POST | /api/auth/google | No | Google OAuth login |
+| POST | /api/auth/refresh | No | Refresh access token |
 | GET | /api/users/me | Yes | Get current user |
 | PUT | /api/users/me | Yes | Update profile |
+| DELETE | /api/users/me | Yes | Delete account (cascading) |
 | GET | /api/categories | Yes | List categories |
 | POST | /api/categories | Yes | Create custom category |
-| GET | /api/transactions | Yes | List transactions (paginated) |
+| GET | /api/transactions | Yes | List transactions (paginated, searchable) |
 | POST | /api/transactions | Yes | Create transaction |
-| GET | /api/transactions/summary | Yes | Monthly summary |
+| PUT | /api/transactions/:id | Yes | Update transaction |
+| DELETE | /api/transactions/:id | Yes | Delete transaction |
+| GET | /api/transactions/summary | Yes | Monthly summary by category |
 | GET | /api/budgets | Yes | List budgets |
 | POST | /api/budgets | Yes | Create/upsert budget |
 | PUT | /api/budgets/:id | Yes | Update budget |
 | GET | /api/notifications | Yes | List notifications |
 | PUT | /api/notifications/:id/read | Yes | Mark notification read |
 | PUT | /api/notifications/read-all | Yes | Mark all read |
+| POST | /api/sms/parse | Yes | Parse SMS via LLM + create transaction |
 
-### Master OTP
+## Security
 
-For development, set `MASTER_OTP=9999` in `.env`. Any phone number will accept `9999` as a valid 6-digit OTP (`999900` or input `9999` followed by `00`). The master OTP is a 4-digit code stored directly — enter it as the first 4 digits of the 6-digit OTP field (pad with zeros: `999900`).
+- **Helmet** for HTTP security headers
+- **Rate limiting** via `@nestjs/throttler` (60 req/min)
+- **CORS** restricted to configured origins in production
+- **OTP hashing** with bcrypt (10 rounds)
+- **JWT access tokens** (15 min) + **refresh tokens** (30 days)
+- **MASTER_OTP disabled** in production (`NODE_ENV=production`)
+- **Global exception filter** with structured errors (no stack trace leaks)
+- **Input validation** via class-validator with whitelist
 
-## Mobile Setup
+## Production Deployment
 
-### Prerequisites
-
-- Node.js 18+
-- Expo CLI (`npm install -g expo-cli`)
-- iOS Simulator or Android Emulator (or Expo Go on physical device)
-
-### Steps
+### Using Docker
 
 ```bash
-cd fintrak/mobile
+# Start the full stack
+docker-compose up -d
 
-# Install dependencies (already done if you cloned fresh)
-npm install
-
-# Configure environment
-# Edit .env to point to your backend
-cat .env
-# EXPO_PUBLIC_API_URL=http://localhost:3000/api
-# EXPO_PUBLIC_GOOGLE_CLIENT_ID=placeholder-google-client-id
-
-# Start Expo dev server
-npx expo start
+# Run migrations
+docker-compose exec backend npx prisma migrate deploy
+docker-compose exec backend npx prisma db seed
 ```
 
-Press `i` for iOS simulator, `a` for Android emulator, or scan QR with Expo Go.
+### Manual Deployment
 
-### For physical device testing
+1. **Database**: Use a managed PostgreSQL (AWS RDS, Supabase, Neon, etc.)
+2. **Backend**: Build and deploy the NestJS app
+   ```bash
+   cd backend
+   npm ci
+   npx prisma generate
+   npm run build
+   NODE_ENV=production node dist/src/main.js
+   ```
+3. **Mobile**: Build with EAS
+   ```bash
+   cd mobile
+   npx eas build --platform all --profile production
+   npx eas submit --platform all
+   ```
 
-Update `EXPO_PUBLIC_API_URL` in `.env` to use your machine's local IP:
+### Production Checklist
+
+- [ ] Set a strong `JWT_SECRET` (64+ random characters)
+- [ ] Set `NODE_ENV=production` (disables MASTER_OTP)
+- [ ] Configure `CORS_ORIGINS` to your actual mobile app/web domains
+- [ ] Set up a real `TWOFACTOR_API_KEY` for OTP delivery
+- [ ] Configure `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`
+- [ ] Use a managed PostgreSQL with backups enabled
+- [ ] Set up SSL/TLS (reverse proxy with nginx/Caddy or cloud load balancer)
+- [ ] Configure EAS build profiles in `mobile/eas.json`
+- [ ] Add your Apple/Google developer account details for app store submission
+- [ ] Publish privacy policy and terms of service URLs
+
+## SMS Parsing
+
+The `POST /api/sms/parse` endpoint uses Ollama (Llama 3.2 3B) to intelligently parse Indian bank SMS messages. It:
+
+1. Determines if the SMS is a financial transaction
+2. Extracts amount, merchant, bank, transaction type
+3. Categorizes against the user's categories
+4. Automatically creates a transaction record
+5. Triggers budget notifications if thresholds are exceeded
+
+Falls back to regex-based parsing if Ollama is unavailable. Configure via:
 ```
-EXPO_PUBLIC_API_URL=http://192.168.x.x:3000/api
+OLLAMA_BASE_URL=http://localhost:11434
+OLLAMA_MODEL=llama3.2:3b
+```
+
+## CI/CD
+
+GitHub Actions pipeline (`.github/workflows/ci.yml`):
+- **Backend**: Lint, build, and test with PostgreSQL service
+- **Mobile**: TypeScript type-checking
+- **Docker**: Build verification
+
+## Testing
+
+```bash
+# Backend unit tests
+cd backend && npm test
+
+# Backend e2e tests (requires PostgreSQL)
+cd backend && npm run test:e2e
+
+# Mobile type check
+cd mobile && npx tsc --noEmit
 ```
 
 ## Design System
 
-The app uses a dark theme inspired by modern fintech apps:
+Dark theme inspired by modern fintech apps:
 
 | Token | Value | Usage |
 |-------|-------|-------|

@@ -1,5 +1,5 @@
-import { useEffect, useState, useCallback, useMemo } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, RefreshControl } from 'react-native';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import { View, Text, TextInput, ScrollView, TouchableOpacity, StyleSheet, RefreshControl } from 'react-native';
 import { colors, fonts, borderRadius } from '../../src/theme';
 import { ChipFilter, Card, ScreenHeader } from '../../src/components';
 import { useTransactionsStore } from '../../src/stores/transactions';
@@ -7,22 +7,42 @@ import { useBudgetsStore } from '../../src/stores/budgets';
 
 export default function TransactionsScreen() {
   const [active, setActive] = useState('All');
+  const [search, setSearch] = useState('');
+  const [showSearch, setShowSearch] = useState(false);
   const transactions = useTransactionsStore((s) => s.transactions);
   const fetchTransactions = useTransactionsStore((s) => s.fetchTransactions);
   const categories = useBudgetsStore((s) => s.categories);
   const fetchCategories = useBudgetsStore((s) => s.fetchCategories);
   const [refreshing, setRefreshing] = useState(false);
+  const searchTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     fetchTransactions();
     fetchCategories();
   }, []);
 
+  useEffect(() => {
+    if (searchTimeout.current) clearTimeout(searchTimeout.current);
+    searchTimeout.current = setTimeout(() => {
+      const params: Record<string, unknown> = {};
+      if (search.trim()) params.search = search.trim();
+      if (active === 'Income') params.type = 'INCOME';
+      else if (active !== 'All') {
+        const cat = categories.find((c) => c.name === active);
+        if (cat) params.categoryId = cat.id;
+      }
+      fetchTransactions(params);
+    }, 400);
+    return () => { if (searchTimeout.current) clearTimeout(searchTimeout.current); };
+  }, [search, active]);
+
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
-    await fetchTransactions();
+    const params: Record<string, unknown> = {};
+    if (search.trim()) params.search = search.trim();
+    await fetchTransactions(params);
     setRefreshing(false);
-  }, []);
+  }, [search]);
 
   const filterOptions = useMemo(() => {
     const catNames = [...new Set(categories.map((c) => c.name))];
@@ -30,7 +50,7 @@ export default function TransactionsScreen() {
   }, [categories]);
 
   const displayTxns = useMemo(() => {
-    const mapped = transactions.map((tx) => ({
+    return transactions.map((tx) => ({
       id: tx.id,
       merchant: tx.merchant,
       amount: tx.type === 'EXPENSE' ? -tx.amount : tx.amount,
@@ -41,11 +61,7 @@ export default function TransactionsScreen() {
       date: formatDate(tx.date),
       color: tx.category?.color || '#8A9BB5',
     }));
-
-    if (active === 'All') return mapped;
-    if (active === 'Income') return mapped.filter((tx) => tx.type === 'INCOME');
-    return mapped.filter((tx) => tx.category === active);
-  }, [transactions, active]);
+  }, [transactions]);
 
   const grouped = useMemo(() => {
     return displayTxns.reduce<Record<string, typeof displayTxns>>((acc, tx) => {
@@ -59,12 +75,25 @@ export default function TransactionsScreen() {
       <ScreenHeader
         title="Transactions"
         right={
-          <TouchableOpacity style={styles.searchBtn}>
-            <Text style={styles.searchText}>🔍 Search</Text>
+          <TouchableOpacity style={styles.searchBtn} onPress={() => setShowSearch(!showSearch)}>
+            <Text style={styles.searchText}>{showSearch ? '✕' : '🔍 Search'}</Text>
           </TouchableOpacity>
         }
         style={{ paddingTop: 50 }}
       />
+
+      {showSearch && (
+        <View style={styles.searchBar}>
+          <TextInput
+            style={styles.searchInput}
+            placeholder="Search merchants, notes..."
+            placeholderTextColor={colors.textMuted}
+            value={search}
+            onChangeText={setSearch}
+            autoFocus
+          />
+        </View>
+      )}
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterScroll} contentContainerStyle={styles.filterContent}>
         {filterOptions.map((f) => (
@@ -106,9 +135,9 @@ export default function TransactionsScreen() {
         ) : (
           <View style={styles.emptyState}>
             <Text style={{ fontSize: 48, marginBottom: 12 }}>🧾</Text>
-            <Text style={styles.emptyTitle}>No transactions yet</Text>
+            <Text style={styles.emptyTitle}>No transactions found</Text>
             <Text style={styles.emptyBody}>
-              Add your first transaction using the + button below.
+              {search ? 'Try a different search term.' : 'Add your first transaction using the + button below.'}
             </Text>
           </View>
         )}
@@ -128,103 +157,25 @@ function formatDate(dateStr: string): string {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.bg,
-  },
-  searchBtn: {
-    backgroundColor: colors.card,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: borderRadius.md,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  searchText: {
-    color: colors.textSecondary,
-    fontSize: 13,
-    fontFamily: fonts.body,
-  },
-  filterScroll: {
-    flexGrow: 0,
-    paddingHorizontal: 24,
-    marginBottom: 16,
-  },
-  filterContent: {
-    gap: 8,
-  },
-  scroll: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingHorizontal: 24,
-    paddingBottom: 24,
-  },
-  group: {
-    marginBottom: 20,
-  },
-  dateLabel: {
-    color: colors.textMuted,
-    fontSize: 12,
-    fontFamily: fonts.bodySemiBold,
-    marginBottom: 12,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  txRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-  },
-  txBorder: {
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  txIcon: {
-    width: 42,
-    height: 42,
-    borderRadius: 13,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  txMerchant: {
-    color: colors.textPrimary,
-    fontSize: 14,
-    fontFamily: fonts.bodyMedium,
-  },
-  txCategory: {
-    color: colors.textMuted,
-    fontSize: 12,
-    fontFamily: fonts.body,
-    marginTop: 2,
-  },
-  txAmount: {
-    fontFamily: fonts.heading,
-    fontSize: 15,
-  },
-  txTime: {
-    color: colors.textMuted,
-    fontSize: 11,
-    fontFamily: fonts.body,
-    marginTop: 2,
-  },
-  emptyState: {
-    alignItems: 'center',
-    paddingVertical: 60,
-  },
-  emptyTitle: {
-    color: colors.textPrimary,
-    fontFamily: fonts.heading,
-    fontSize: 18,
-    marginBottom: 6,
-  },
-  emptyBody: {
-    color: colors.textMuted,
-    fontFamily: fonts.body,
-    fontSize: 13,
-    textAlign: 'center',
-    paddingHorizontal: 40,
-  },
+  container: { flex: 1, backgroundColor: colors.bg },
+  searchBtn: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: borderRadius.md, paddingHorizontal: 14, paddingVertical: 8 },
+  searchText: { color: colors.textSecondary, fontSize: 13, fontFamily: fonts.body },
+  searchBar: { paddingHorizontal: 24, marginBottom: 12 },
+  searchInput: { paddingHorizontal: 18, paddingVertical: 14, backgroundColor: colors.card, borderWidth: 1.5, borderColor: colors.teal, borderRadius: borderRadius.md, color: colors.textPrimary, fontSize: 15, fontFamily: fonts.body },
+  filterScroll: { flexGrow: 0, paddingHorizontal: 24, marginBottom: 16 },
+  filterContent: { gap: 8 },
+  scroll: { flex: 1 },
+  scrollContent: { paddingHorizontal: 24, paddingBottom: 24 },
+  group: { marginBottom: 20 },
+  dateLabel: { color: colors.textMuted, fontSize: 12, fontFamily: fonts.bodySemiBold, marginBottom: 12, textTransform: 'uppercase', letterSpacing: 0.5 },
+  txRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 18, paddingVertical: 14 },
+  txBorder: { borderBottomWidth: 1, borderBottomColor: colors.border },
+  txIcon: { width: 42, height: 42, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  txMerchant: { color: colors.textPrimary, fontSize: 14, fontFamily: fonts.bodyMedium },
+  txCategory: { color: colors.textMuted, fontSize: 12, fontFamily: fonts.body, marginTop: 2 },
+  txAmount: { fontFamily: fonts.heading, fontSize: 15 },
+  txTime: { color: colors.textMuted, fontSize: 11, fontFamily: fonts.body, marginTop: 2 },
+  emptyState: { alignItems: 'center', paddingVertical: 60 },
+  emptyTitle: { color: colors.textPrimary, fontFamily: fonts.heading, fontSize: 18, marginBottom: 6 },
+  emptyBody: { color: colors.textMuted, fontFamily: fonts.body, fontSize: 13, textAlign: 'center', paddingHorizontal: 40 },
 });

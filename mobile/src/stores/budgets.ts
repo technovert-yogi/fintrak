@@ -1,3 +1,4 @@
+import { Alert } from 'react-native';
 import { create } from 'zustand';
 import { budgetApi, categoryApi } from '../services/api';
 import type { Budget, Category } from '../types';
@@ -22,7 +23,7 @@ export const useBudgetsStore = create<BudgetsState>((set) => ({
       const { data } = await budgetApi.getAll(month);
       set({ budgets: data });
     } catch {
-      // Handle error
+      Alert.alert('Error', 'Failed to load budgets.');
     } finally {
       set({ isLoading: false });
     }
@@ -33,7 +34,7 @@ export const useBudgetsStore = create<BudgetsState>((set) => ({
       const { data } = await categoryApi.getAll();
       set({ categories: data });
     } catch {
-      // Handle error
+      Alert.alert('Error', 'Failed to load categories.');
     }
   },
 

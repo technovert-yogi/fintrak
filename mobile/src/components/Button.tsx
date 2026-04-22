@@ -3,15 +3,16 @@ import { TouchableOpacity, Text, StyleSheet, ViewStyle } from 'react-native';
 import { colors, fonts, borderRadius } from '../theme';
 
 interface ButtonProps {
-  title: string;
+  title?: string;
+  label?: string;
   onPress: () => void;
-  variant?: 'primary' | 'secondary';
+  variant?: 'primary' | 'secondary' | 'ghost';
   style?: ViewStyle;
   disabled?: boolean;
 }
 
-export function Button({ title, onPress, variant = 'primary', style, disabled }: ButtonProps) {
-  const isPrimary = variant === 'primary';
+export function Button({ title, label, onPress, variant = 'primary', style, disabled }: ButtonProps) {
+  const displayText = title || label || '';
   return (
     <TouchableOpacity
       onPress={onPress}
@@ -19,13 +20,22 @@ export function Button({ title, onPress, variant = 'primary', style, disabled }:
       activeOpacity={0.8}
       style={[
         styles.base,
-        isPrimary ? styles.primary : styles.secondary,
+        variant === 'primary' && styles.primary,
+        variant === 'secondary' && styles.secondary,
+        variant === 'ghost' && styles.ghost,
         disabled && styles.disabled,
         style,
       ]}
     >
-      <Text style={[styles.text, isPrimary ? styles.primaryText : styles.secondaryText]}>
-        {title}
+      <Text
+        style={[
+          styles.text,
+          variant === 'primary' && styles.primaryText,
+          variant === 'secondary' && styles.secondaryText,
+          variant === 'ghost' && styles.ghostText,
+        ]}
+      >
+        {displayText}
       </Text>
     </TouchableOpacity>
   );
@@ -47,6 +57,12 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: colors.border,
   },
+  ghost: {
+    backgroundColor: 'transparent',
+    width: 'auto',
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+  },
   disabled: {
     opacity: 0.5,
   },
@@ -60,5 +76,9 @@ const styles = StyleSheet.create({
   },
   secondaryText: {
     color: colors.textPrimary,
+  },
+  ghostText: {
+    color: colors.textSecondary,
+    fontSize: 14,
   },
 });
